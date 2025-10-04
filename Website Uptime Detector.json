@@ -1,0 +1,736 @@
+{
+  "name": "Website Uptime Detector",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -384,
+        176
+      ],
+      "id": "990bca90-9e2b-45ae-864c-7ccddc810fb9",
+      "name": "Cron - 15m - IST"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper: build ISO 8601 string with timezone offset like +05:30\nfunction toISOWithOffset(date, offsetMinutes) {\n  const pad = n => String(Math.floor(Math.abs(n))).padStart(2, '0');\n  const sign = offsetMinutes >= 0 ? '+' : '-';\n  const abs = Math.abs(offsetMinutes);\n  const offH = pad(Math.trunc(abs / 60));\n  const offM = pad(abs % 60);\n  // Shift the displayed wall time by the offset\n  const d = new Date(date.getTime() + offsetMinutes * 60 * 1000);\n  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T` +\n         `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +\n         `${sign}${offH}:${offM}`;\n}\n\n// Define all URLs to monitor\nconst urls = [\n  'https://nytimes.com',\n  'https://bbc.co.uk', \n  'https://cnn.com',\n  'https://irctc.co.in',\n  'https://wikipedia.org',\n  'https://theguardian.com',\n  'https://stackoverflow.com',\n  'https://ndtv.com',\n  'https://example.invalid',\n  'https://no-such-host.invalid'\n];\n\nconst results = [];\n\n// Process each URL\nfor (let i = 0; i < urls.length; i++) {\n  const url = urls[i];\n  const startTime = Date.now();\n  try {\n    // Make HTTP request using the correct helper method\n    const response = await this.helpers.request({\n      method: 'GET',\n      url: url,\n      timeout: 30000,\n      resolveWithFullResponse: true,\n      simple: false, // Don't throw on HTTP errors\n      followRedirect: true,\n      maxRedirects: 5,\n      headers: {\n        'User-Agent': 'n8n-uptime-monitor/1.0'\n      }\n    });\n    \n    const endTime = Date.now();\n    const responseTime = endTime - startTime;\n    \n    // Timestamps (UTC and ISO 8601 with Asia/Kolkata offset)\n    const now = new Date();\n    const utcTime = now.toISOString();          // UTC with Z\n    const istTime = toISOWithOffset(now, 330);  // IST as +05:30\n    \n    // Determine status from response\n    const httpCode = response.statusCode || response.status || 0;\n    const status = (httpCode >= 200 && httpCode < 400) ? 'Up' : 'Down';\n    const error = (httpCode >= 400) ? `HTTP ${httpCode}` : '';\n    \n    // Get final URL (response object structure varies)\n    let finalUrl = url;\n    if (response.request && response.request.uri) {\n      finalUrl = response.request.uri.href;\n    } else if (response.url) {\n      finalUrl = response.url;\n    }\n    \n    results.push({\n      json: {\n        url: url,\n        ts_utc: utcTime,\n        ts_ist: istTime,\n        status: status,\n        response_ms: responseTime,\n        http_code: httpCode,\n        error: error,\n        final_url: finalUrl\n      }\n    });\n    \n  } catch (error) {\n    const endTime = Date.now();\n    const responseTime = endTime - startTime;\n    \n    // Timestamps (UTC and ISO 8601 with Asia/Kolkata offset)\n    const now = new Date();\n    const utcTime = now.toISOString();          // UTC with Z\n    const istTime = toISOWithOffset(now, 330);  // IST as +05:30\n    \n    // Handle different types of errors\n    let errorMessage = 'Connection failed';\n    if (error.code === 'ENOTFOUND' || (error.message && error.message.includes('ENOTFOUND'))) {\n      errorMessage = 'DNS failure';\n    } else if (error.code === 'ETIMEDOUT' || (error.message && error.message.includes('timeout'))) {\n      errorMessage = 'timeout';\n    } else if (error.response && error.response.status) {\n      // Got HTTP response but with error status\n      const httpCode = error.response.status;\n      results.push({\n        json: {\n          url: url,\n          ts_utc: utcTime,\n          ts_ist: istTime,\n          status: 'Down',\n          response_ms: responseTime,\n          http_code: httpCode,\n          error: `HTTP ${httpCode}`,\n          final_url: url\n        }\n      });\n      continue;\n    }\n    \n    results.push({\n      json: {\n        url: url,\n        ts_utc: utcTime,\n        ts_ist: istTime,\n        status: 'Down',\n        response_ms: responseTime,\n        http_code: 0,\n        error: errorMessage,\n        final_url: url\n      }\n    });\n  }\n}\nreturn results;       "
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        176
+      ],
+      "id": "b7c39e91-d48e-4c18-8f75-3e6b63741e4e",
+      "name": "URL's Process"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4d2d35e4-e529-4a31-84ee-1300b30fd81a",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "Down",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        176
+      ],
+      "id": "bf04c8aa-1cf9-4e0d-b9a4-05bb1b144aeb",
+      "name": "If - Down"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "97489fad-1f7d-4128-bb8f-f025aac12704",
+              "leftValue": "={{ $json.hour_ist }}",
+              "rightValue": 23,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "ae1c571b-d1f3-439d-8642-30f23224d07b",
+              "leftValue": "={{ $json.hour_ist }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        32
+      ],
+      "id": "8934d4da-4785-4438-b5d5-af0c82075bf8",
+      "name": "If - Quiet Hours"
+    },
+    {
+      "parameters": {
+        "sendTo": "sarthakutube7@gmail.com",
+        "subject": "=❗Downtime alert: {{ $json.url }} ",
+        "emailType": "text",
+        "message": "=Incident: {{ $json.status }} — {{ $json.url }}\n\nHTTP code: {{ $json.http_code }}\n\nResponse time: {{ $json.response_ms }} ms\n\nError: {{ $json.error || '—' }}\n\nTime (IST): {{ $json.ts_ist }}\n\nTime (UTC): {{ $json.ts_utc }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        176
+      ],
+      "id": "d16a52fd-a3de-4a6c-ae73-3a7e0f0eea77",
+      "name": "Send Alert",
+      "webhookId": "20d9bcc8-7eee-4839-88d6-78c0005de1bd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "OcX9uKTYHHvtgqdZ",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Validate input\nif (!$json.ts_ist) {\n  throw new Error(\"ts_ist missing\");\n}\n\nconst d = new Date($json.ts_ist);\nif (isNaN(d.getTime())) {\n  throw new Error(`Invalid ts_ist: ${$json.ts_ist}`);\n}\n\n// Cache a formatter to avoid repeated option parsing and reduce locale quirks\nconst fmt = new Intl.DateTimeFormat('en-US', { \n  timeZone: 'Asia/Kolkata',\n  hour: '2-digit',\n  hour12: false\n});\n\n// Format just the hour; result can be \"00\"..\"23\"\nconst parts = fmt.formatToParts(d);\nconst hourPart = parts.find(p => p.type === 'hour');\nif (!hourPart) {\n  throw new Error(\"Unable to extract hour for IST\");\n}\n\nconst istHour = parseInt(hourPart.value, 10);\nif (isNaN(istHour) || istHour < 0 || istHour > 23) {\n  throw new Error(`Computed invalid hour: ${hourPart.value}`);\n}\n\n$json.hour_ist = istHour;\nreturn $json;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        176
+      ],
+      "id": "e7716cc2-3047-48f6-b311-cd4adc66820e",
+      "name": "Time Convert"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE",
+          "mode": "list",
+          "cachedResultName": "Website Uptime Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ts_utc",
+              "displayName": "ts_utc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ts_ist",
+              "displayName": "ts_ist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "response_ms",
+              "displayName": "response_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "http_code",
+              "displayName": "http_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "final_url",
+              "displayName": "final_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        48,
+        176
+      ],
+      "id": "0548fba7-044f-41fc-b1b9-84ef3eae0449",
+      "name": "Append Row",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Plc98Vulc6itwIkm",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7,
+              "triggerAtMinute": 5
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -384,
+        464
+      ],
+      "id": "1d3868d4-fadf-43e0-8f3c-ca456d182b31",
+      "name": "Cron - 7:05am - IST"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Validate input\nif (!$json.ts_ist) {\n  throw new Error(\"ts_ist missing\");\n}\n\nconst d = new Date($json.ts_ist);\nif (isNaN(d.getTime())) {\n  throw new Error(`Invalid ts_ist: ${$json.ts_ist}`);\n}\n\n// Cache a formatter to avoid repeated option parsing and reduce locale quirks\nconst fmt = new Intl.DateTimeFormat('en-US', { \n  timeZone: 'Asia/Kolkata',\n  hour: '2-digit',\n  hour12: false\n});\n\n// Format just the hour; result can be \"00\"..\"23\"\nconst parts = fmt.formatToParts(d);\nconst hourPart = parts.find(p => p.type === 'hour');\nif (!hourPart) {\n  throw new Error(\"Unable to extract hour for IST\");\n}\n\nconst istHour = parseInt(hourPart.value, 10);\nif (isNaN(istHour) || istHour < 0 || istHour > 23) {\n  throw new Error(`Computed invalid hour: ${hourPart.value}`);\n}\n\n$json.hour_ist = istHour;\nreturn $json;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        32,
+        464
+      ],
+      "id": "30bb7b8f-5ebf-40e6-b304-109ecd596606",
+      "name": "Time Convert1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "97489fad-1f7d-4128-bb8f-f025aac12704",
+              "leftValue": "={{ $json.hour_ist }}",
+              "rightValue": 23,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "ae1c571b-d1f3-439d-8642-30f23224d07b",
+              "leftValue": "={{ $json.hour_ist }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        464
+      ],
+      "id": "e17418bf-72d2-49c6-8ca0-d7b3d156548c",
+      "name": "If - Quiet Hours1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b51d1bd5-210c-42ea-9f15-09f2cc6c4a83",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "Down",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        416,
+        384
+      ],
+      "id": "9a4a3efd-b4ba-402d-8eec-ef172b8d4455",
+      "name": "If - Down1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter for Down events during quiet hours (23:00-07:00 IST)\nconst quietDownEvents = [];\nconst now = new Date();\nconst yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);\n\nfor (let item of $input.all()) {\n  // Skip if not Down status\n  if (item.json.status !== 'Down') continue;\n  \n  // Check if timestamp is from last night\n  const itemDate = new Date(item.json.ts_utc);\n  if (itemDate < yesterday) continue;\n  \n  // Extract IST hour from ts_ist\n  const d = new Date(item.json.ts_ist);\n  const istHour = parseInt(d.toLocaleString('en-US', { \n    timeZone: 'Asia/Kolkata', \n    hour: '2-digit',\n    hour12: false \n  }));\n  \n  // Check if in quiet hours (23:00-07:00)\n  if (istHour >= 23 || istHour < 7) {\n    quietDownEvents.push(item);\n  }\n}\n\n// Count incidents AFTER creating the array\nconst incidentCount = quietDownEvents.length;\n\n// Group by URL for summary\nconst urlSummary = {};\nfor (let event of quietDownEvents) {\n  const url = event.json.url;\n  if (!urlSummary[url]) {\n    urlSummary[url] = { count: 0, codes: [], times: [] };\n  }\n  urlSummary[url].count++;\n  urlSummary[url].codes.push(event.json.http_code);\n  urlSummary[url].times.push(event.json.ts_ist.substring(11, 16)); // HH:MM\n}\n\n// Create digest email content\nlet digestBody = \"🌙 Overnight Downtime Summary:\\n\\n\";\nif (incidentCount === 0) {\n  digestBody += \"✅ No downtime incidents during quiet hours. All systems were stable overnight.\";\n} else {\n  for (let url in urlSummary) {\n    const summary = urlSummary[url];\n    digestBody += `🔴 ${url}\\n`;\n    digestBody += `   • ${summary.count} incident(s)\\n`;\n    digestBody += `   • Times: ${summary.times.join(', ')}\\n`;\n    digestBody += `   • HTTP codes: ${[...new Set(summary.codes)].join(', ')}\\n\\n`;\n  }\n}\n\nreturn [{ json: { digestBody, incidentCount } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        368
+      ],
+      "id": "271d7320-88e9-470c-bc45-5d952d9ff38e",
+      "name": "Incident Count"
+    },
+    {
+      "parameters": {
+        "sendTo": "sarthakutube7@gmail.com",
+        "subject": "Quiet Hours Downtime Digest",
+        "emailType": "text",
+        "message": "={{ $json.digestBody }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        512
+      ],
+      "id": "4ffbf0d8-1705-4d6b-958d-1c94625145ef",
+      "name": "Send Morning Digest",
+      "webhookId": "a5c014af-90af-477f-91be-277a7249a1a6",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "OcX9uKTYHHvtgqdZ",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -384,
+        736
+      ],
+      "id": "583ce068-0596-45f9-b2dc-ed19eb71a910",
+      "name": "Cron - Mon - 9am - IST"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE",
+          "mode": "list",
+          "cachedResultName": "Website Uptime Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -176,
+        464
+      ],
+      "id": "33e577a3-cda1-41c9-80f5-83829f7e8203",
+      "name": "Read Rows",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Plc98Vulc6itwIkm",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE",
+          "mode": "list",
+          "cachedResultName": "Website Uptime Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cv8mHmIaSgPpBBKqYaD6k8LuBgTLhkKX0ojBl33NUgE/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -176,
+        736
+      ],
+      "id": "efec1e31-4a74-43e7-917e-249d4e69ef36",
+      "name": "Read Rows1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Plc98Vulc6itwIkm",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate 7-day metrics per URL\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);\n\nconst urlStats = {};\nconst csvRows = [['url', 'ts_utc', 'ts_ist', 'status', 'response_ms', 'http_code', 'error', 'final_url']];\n\n// Process all items from last 7 days\nfor (let item of $input.all()) {\n  const itemDate = new Date(item.json.ts_utc);\n  \n  // Skip if older than 7 days\n  if (itemDate < sevenDaysAgo) continue;\n  \n  // Add to CSV export\n  csvRows.push([\n    item.json.url, item.json.ts_utc, item.json.ts_ist, \n    item.json.status, item.json.response_ms, item.json.http_code,\n    item.json.error || '', item.json.final_url\n  ]);\n  \n  // Calculate per-URL stats\n  const url = item.json.url;\n  if (!urlStats[url]) {\n    urlStats[url] = { \n      total: 0, up: 0, totalMs: 0, downIncidents: 0,\n      downStreak: 0, longestDowntime: 0, currentStreak: 0\n    };\n  }\n  \n  const stats = urlStats[url];\n  stats.total++;\n  \n  if (item.json.status === 'Up') {\n    stats.up++;\n    stats.totalMs += item.json.response_ms || 0;\n    // Reset downtime streak\n    if (stats.currentStreak > stats.longestDowntime) {\n      stats.longestDowntime = stats.currentStreak;\n    }\n    stats.currentStreak = 0;\n  } else {\n    stats.downIncidents++;\n    stats.currentStreak++; // Increment current downtime streak\n  }\n}\n\n// Final streak check for each URL\nfor (let url in urlStats) {\n  const stats = urlStats[url];\n  if (stats.currentStreak > stats.longestDowntime) {\n    stats.longestDowntime = stats.currentStreak;\n  }\n}\n\n// Generate summary report\nlet summary = `📈 7-Day Uptime Report (${sevenDaysAgo.toDateString()} - ${now.toDateString()})\\n\\n`;\n\nif (Object.keys(urlStats).length === 0) {\n  summary += \"No data available for the last 7 days.\";\n} else {\n  for (let url in urlStats) {\n    const stats = urlStats[url];\n    const uptime = ((stats.up / stats.total) * 100).toFixed(1);\n    const avgMs = stats.up > 0 ? (stats.totalMs / stats.up).toFixed(0) : 'N/A';\n    const longestDownMins = (stats.longestDowntime * 15).toFixed(0); // Convert checks to minutes\n    \n    summary += `🔗 ${url}\\n`;\n    summary += `   • Uptime: ${uptime}% (${stats.up}/${stats.total} checks)\\n`;\n    summary += `   • Avg response: ${avgMs}ms\\n`;\n    summary += `   • Downtime incidents: ${stats.downIncidents}\\n`;\n    summary += `   • Longest downtime: ${longestDownMins} minutes\\n\\n`;\n  }\n}\n\n// Convert CSV to string\nconst csvContent = csvRows.map(row => row.join(',')).join('\\n');\n\nconst csvBuffer = Buffer.from(csvContent, 'utf8');\nreturn [{ \n  json: { \n    summary, \n    csvFilename: `uptime_report_${now.toISOString().split('T')[0]}.csv`\n  },\n  binary: {\n    \"data url\": {  // Changed from \"csvFile\" to \"data url\"\n      data: csvBuffer.toString('base64'),\n      mimeType: 'text/csv',\n      fileName: `uptime_report_${now.toISOString().split('T')[0]}.csv`\n    }\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        32,
+        736
+      ],
+      "id": "80ced0d3-8ff2-4252-8070-7b232321c542",
+      "name": "Making 7 Days Report"
+    },
+    {
+      "parameters": {
+        "sendTo": "sarthakutube7@gmail.com",
+        "subject": "Weekly Uptime Report",
+        "emailType": "text",
+        "message": "={{ $json.summary }}",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data url"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        736
+      ],
+      "id": "665efb84-732e-458e-b35c-5a5d3e785821",
+      "name": "Send Weekly Report",
+      "webhookId": "dc9ddf8d-cab4-436a-805e-cab6702458d9",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "OcX9uKTYHHvtgqdZ",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cron - 15m - IST": {
+      "main": [
+        [
+          {
+            "node": "URL's Process",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URL's Process": {
+      "main": [
+        [
+          {
+            "node": "Append Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If - Down": {
+      "main": [
+        [
+          {
+            "node": "If - Quiet Hours",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "If - Quiet Hours": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Time Convert": {
+      "main": [
+        [
+          {
+            "node": "If - Down",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Row": {
+      "main": [
+        [
+          {
+            "node": "Time Convert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron - 7:05am - IST": {
+      "main": [
+        [
+          {
+            "node": "Read Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Time Convert1": {
+      "main": [
+        [
+          {
+            "node": "If - Quiet Hours1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If - Quiet Hours1": {
+      "main": [
+        [
+          {
+            "node": "If - Down1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If - Down1": {
+      "main": [
+        [
+          {
+            "node": "Incident Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incident Count": {
+      "main": [
+        [
+          {
+            "node": "Send Morning Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron - Mon - 9am - IST": {
+      "main": [
+        [
+          {
+            "node": "Read Rows1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Rows": {
+      "main": [
+        [
+          {
+            "node": "Time Convert1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Rows1": {
+      "main": [
+        [
+          {
+            "node": "Making 7 Days Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Making 7 Days Report": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "818dec49-4372-465e-a631-f431524a22d7",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9ae0ad90f242766b8db4cd40b2e3b881a7a43f06546ab19b753096bb87b2ab7b"
+  },
+  "id": "fvKbLpIxcWLsHTGf",
+  "tags": []
+}
